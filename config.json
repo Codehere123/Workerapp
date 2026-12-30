@@ -1,0 +1,16 @@
+{
+    "coordinator_url": "https://sha256-worker-coordinator.onrender.com",
+    "worker_name": "",
+    "worker_id": "",
+    "heartbeat_interval_seconds": 5,
+    "idle_poll_fallback_seconds": 15,
+    "resources": {
+        "max_cpu_percent": 80,
+        "max_threads": 2,
+        "low_priority": true,
+        "max_temp_c": 85,
+        "pause_on_system_cpu_percent": 90,
+        "resume_on_system_cpu_percent": 75,
+        "max_ram_percent": 92
+    }
+}
