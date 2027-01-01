@@ -110,6 +110,10 @@ pause
 exit /b 1
 
 :register_task
+:: Measure quick one-time single-core SHA-256d speed and save data\bench.json (shown in Resource Monitor).
+echo       Measuring one-time PC hash speed benchmark...
+"%PY%" -c "import hashlib, json, pathlib, struct, time; prefix=bytes(76); mid=hashlib.sha256(prefix); sha=hashlib.sha256; pack=struct.Struct('<I').pack; n=100000; t0=time.perf_counter(); [sha(h.digest()).digest() for i in range(n) for h in (mid.copy(),) if not h.update(pack(i))]; el=time.perf_counter()-t0; rate=round(n/el,2); p=pathlib.Path(r'%APP_DIR%\data\bench.json'); p.parent.mkdir(parents=True,exist_ok=True); p.write_text(json.dumps({'bench_hashrate_hps':rate,'hashes':n,'seconds':round(el,4),'ts':time.time()},indent=2)+'\n',encoding='utf-8'); print(f'      PC benchmark: {rate:,.0f} H/s (single core, cached in data\\bench.json)')"
+
 :: 5. Register silent auto-startup on Windows logon (official signed pythonw.exe)
 echo [5/5] Enabling automatic background startup and starting worker now...
 set "PYW="

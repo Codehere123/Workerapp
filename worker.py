@@ -417,6 +417,7 @@ class ResourceMonitor:
 
         # Cache static hardware info once at startup (no repeated hardware scanning!).
         self._cpu_model = self._detect_cpu()
+        self._bench_hps = self._load_or_run_benchmark()
         self._os_name = f"{platform.system()} {platform.release()}".strip()
         self._cores: int | None = None
         self._logical: int | None = os.cpu_count() or 1
@@ -474,9 +475,18 @@ class ResourceMonitor:
 
     @staticmethod
     def _detect_cpu() -> str:
-        p = platform.processor().strip()
-        if p:
-            return p[:160]
+        # On Windows, read the friendly ProcessorNameString (e.g. "Intel Core i5-12400F") instead of Family/Model IDs.
+        if sys.platform == "win32":
+            try:
+                import winreg  # type: ignore
+
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                    val, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+                    name = str(val).strip()
+                    if name:
+                        return " ".join(name.split())[:160]
+            except OSError:
+                pass
         if sys.platform.startswith("linux"):
             try:
                 with open("/proc/cpuinfo", encoding="utf-8", errors="ignore") as fh:
@@ -485,7 +495,49 @@ class ResourceMonitor:
                             return line.split(":", 1)[1].strip()[:160]
             except OSError:
                 pass
+        p = platform.processor().strip()
+        if p:
+            return p[:160]
         return platform.machine() or "Unknown"
+
+    @staticmethod
+    def _load_or_run_benchmark() -> float | None:
+        """Load cached setup hash speed from data/bench.json, or run one quick ~0.15s check once."""
+        bench_path = Path(__file__).resolve().parent / "data" / "bench.json"
+        if bench_path.is_file():
+            try:
+                loaded = json.loads(bench_path.read_text(encoding="utf-8"))
+                val = float(loaded.get("bench_hashrate_hps", 0.0))
+                if val > 0:
+                    return round(val, 2)
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                pass
+        try:
+            import hashlib
+            import struct
+
+            prefix = bytes(76)
+            mid = hashlib.sha256(prefix)
+            sha256 = hashlib.sha256
+            pack = struct.Struct("<I").pack
+            count = 100_000
+            t0 = time.perf_counter()
+            for n in range(count):
+                h = mid.copy()
+                h.update(pack(n))
+                sha256(h.digest()).digest()
+            elapsed = time.perf_counter() - t0
+            if elapsed <= 0:
+                return None
+            rate = round(count / elapsed, 2)
+            bench_path.parent.mkdir(parents=True, exist_ok=True)
+            bench_path.write_text(
+                json.dumps({"bench_hashrate_hps": rate, "hashes": count, "seconds": round(elapsed, 4), "ts": time.time()}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            return rate
+        except Exception:
+            return None
 
     @property
     def cpu_limit(self) -> int:
@@ -604,6 +656,7 @@ class ResourceMonitor:
             "disk_used_bytes": disk_u, "disk_total_bytes": disk_t, "disk_pct": disk_pct,
             "net_up_bps": net_up, "net_down_bps": net_dn, "uptime_seconds": uptime,
             "os_name": self._os_name, "cpu_limit": self.cpu_limit,
+            "bench_hashrate_hps": self._bench_hps,
         }
 
     def should_pause(self, mining: bool) -> tuple[bool, str | None]:
